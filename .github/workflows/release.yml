@@ -120,6 +120,8 @@ jobs:
           OUT="release-notes.md"
           if [ -n "$COPILOT_GITHUB_TOKEN" ]; then
             copilot -p "Schreibe deutschsprachige Release Notes für Version v$VERSION der App 'Zielgruppentest Studio'. Gruppiere die Änderungen aus commits.txt in die Abschnitte 'Neu', 'Verbessert', 'Behoben' (nur nicht leere Abschnitte). Jeder Punkt in einem Satz, ohne Commit-Hashes. Lies nur commits.txt und schreibe das Ergebnis nach $OUT." --allow-tool=write --allow-tool='shell(cat)' --no-ask-user || true
+          else
+            echo "::warning::COPILOT_GITHUB_TOKEN fehlt. Release Notes werden aus der Commit-Liste erstellt."
           fi
 
           # Fallback, wenn Copilot nicht läuft oder keine Datei schreibt: die Commit-Liste.
@@ -129,7 +131,7 @@ jobs:
               echo ""
               cat commits.txt
             } > "$OUT"
-            echo "Hinweis: Copilot hat keine Notes geliefert, Commit-Liste als Fallback verwendet." >> "$GITHUB_STEP_SUMMARY"
+            echo "**Hinweis:** Die Release Notes stammen aus der Commit-Liste. Copilot hat keine Notes geliefert (Secret COPILOT_GITHUB_TOKEN fehlt oder der Aufruf ist fehlgeschlagen)." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "file=$OUT" >> "$GITHUB_OUTPUT"
 
