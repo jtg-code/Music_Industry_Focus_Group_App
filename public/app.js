@@ -78,7 +78,6 @@
     plannerSel.value = data.plannerModel;
     testerSel.value = data.testerModel;
     candidatesSetting.min = data.limits.min;
-    candidatesSetting.max = data.limits.max;
     candidatesSetting.value = data.defaultCandidateCount;
     setSwitch(defaultModeSwitch, data.defaultApiMode, 'defaultMode');
     // Der Standard-Modus wird auch im Testformular vorausgewählt, solange der Nutzer dort nichts geändert hat.

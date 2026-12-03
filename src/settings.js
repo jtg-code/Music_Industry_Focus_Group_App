@@ -11,7 +11,6 @@ const {
   DEFAULT_CANDIDATE_COUNT,
   DEFAULT_API_MODE,
   MIN_CANDIDATES,
-  MAX_CANDIDATES,
 } = require('./config');
 const { HttpError } = require('./errors');
 
@@ -22,7 +21,7 @@ function isValidModel(id) {
 }
 
 function isValidCandidateCount(value) {
-  return Number.isInteger(value) && value >= MIN_CANDIDATES && value <= MAX_CANDIDATES;
+  return Number.isInteger(value) && value >= MIN_CANDIDATES;
 }
 
 function isValidApiMode(value) {
@@ -74,7 +73,7 @@ async function updateSettings(patch) {
 
   if (patch.defaultCandidateCount !== undefined) {
     if (!isValidCandidateCount(patch.defaultCandidateCount)) {
-      throw new HttpError(400, `Die Kandidatenzahl muss zwischen ${MIN_CANDIDATES} und ${MAX_CANDIDATES} liegen.`);
+      throw new HttpError(400, `Die Kandidatenzahl muss eine ganze Zahl ab ${MIN_CANDIDATES} sein.`);
     }
     next.defaultCandidateCount = patch.defaultCandidateCount;
   }
@@ -98,7 +97,7 @@ function toPublic(settings) {
     testerModel: settings.testerModel,
     defaultCandidateCount: settings.defaultCandidateCount,
     defaultApiMode: settings.defaultApiMode,
-    limits: { min: MIN_CANDIDATES, max: MAX_CANDIDATES },
+    limits: { min: MIN_CANDIDATES, max: null },
     models: MODELS,
   };
 }

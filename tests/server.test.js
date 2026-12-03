@@ -13,6 +13,7 @@ const { start } = require('../src/server');
 const { updateSettings, toPublic } = require('../src/settings');
 const runs = require('../src/runs');
 const { resolveCandidateCount, resolveApiMode } = require('../src/jobs');
+const { plannerMaxTokens, agentMaxTokens } = require('../src/config');
 
 const SECRET = 'sk-ant-api03-geheimer-schluessel-9876';
 let server;
@@ -55,9 +56,9 @@ test('Planer- und Tester-Modell werden getrennt validiert', async () => {
 });
 
 test('Kandidatenzahl außerhalb von 2 bis 10 wird abgelehnt', async () => {
-  await assert.rejects(updateSettings({ defaultCandidateCount: 1 }), /zwischen 2 und 10/);
-  await assert.rejects(updateSettings({ defaultCandidateCount: 11 }), /zwischen 2 und 10/);
-  await assert.rejects(updateSettings({ defaultCandidateCount: 2.5 }), /zwischen 2 und 10/);
+  await assert.rejects(updateSettings({ defaultCandidateCount: 1 }), /ganze Zahl ab 2/);
+  await assert.rejects(updateSettings({ defaultCandidateCount: 0 }), /ganze Zahl ab 2/);
+  await assert.rejects(updateSettings({ defaultCandidateCount: 2.5 }), /ganze Zahl ab 2/);
 });
 
 test('Ein unbekannter API-Modus wird abgelehnt, ein gültiger gespeichert', async () => {
@@ -77,10 +78,17 @@ test('toPublic gibt nie den vollständigen Key zurück', () => {
   assert.ok(!JSON.stringify(pub).includes(SECRET));
 });
 
+test('Token-Limits wachsen mit der Kandidatenzahl, damit große Antworten nicht abgeschnitten werden', () => {
+  assert.ok(agentMaxTokens(40) > agentMaxTokens(5));
+  assert.ok(plannerMaxTokens(40) > plannerMaxTokens(5));
+  assert.equal(agentMaxTokens(10000), 32000, 'nach oben begrenzt');
+});
+
 test('Kandidatenzahl und API-Modus pro Test: Eingabe überschreibt, leer nimmt den Standard', () => {
   assert.equal(resolveCandidateCount(undefined, 5), 5);
   assert.equal(resolveCandidateCount('7', 5), 7);
-  assert.throws(() => resolveCandidateCount('12', 5), /zwischen 2 und 10/);
+  assert.equal(resolveCandidateCount('50', 5), 50, 'keine Obergrenze');
+  assert.throws(() => resolveCandidateCount('1', 5), /ganze Zahl ab 2/);
   assert.equal(resolveApiMode(undefined, 'instant'), 'instant');
   assert.equal(resolveApiMode('batch', 'instant'), 'batch');
   assert.throws(() => resolveApiMode('stream', 'instant'), /API-Modus/);

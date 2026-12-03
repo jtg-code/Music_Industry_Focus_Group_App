@@ -5,11 +5,10 @@ const {
   AGENTS_FILE,
   TEMPLATE_FILE,
   MIN_CANDIDATES,
-  MAX_CANDIDATES,
   INSTANT_CONCURRENCY,
   MAX_BATCH_ROUNDS,
-  PLANNER_MAX_TOKENS,
-  AGENT_MAX_TOKENS,
+  plannerMaxTokens,
+  agentMaxTokens,
   BATCH_POLL_MS,
 } = require('./config');
 const anthropic = require('./anthropic');
@@ -170,7 +169,7 @@ async function planRequest({ apiKey, model, message, candidateCount, api }) {
       model,
       system: PLANNER_SYSTEM,
       user: plannerUserMessage(message, candidateCount),
-      maxTokens: PLANNER_MAX_TOKENS,
+      maxTokens: plannerMaxTokens(candidateCount),
     });
     return validatePlan(extractJson(text), candidateCount);
   });
@@ -193,7 +192,7 @@ async function mapWithConcurrency(items, limit, worker) {
 async function evaluateAgentInstant({ agent, config, plan, apiKey, model, api }) {
   return withRetry(async () => {
     const { system, user } = buildAgentMessages(config, agent, plan);
-    const text = await api.createMessage({ apiKey, model, system, user, maxTokens: AGENT_MAX_TOKENS });
+    const text = await api.createMessage({ apiKey, model, system, user, maxTokens: agentMaxTokens(plan.kandidaten.length) });
     return validateAgentResult(extractJson(text), plan.kandidaten.length);
   });
 }
@@ -206,7 +205,7 @@ function batchRequestFor(config, agent, plan, model) {
     custom_id: agent.id,
     params: {
       model,
-      max_tokens: AGENT_MAX_TOKENS,
+      max_tokens: agentMaxTokens(plan.kandidaten.length),
       system,
       messages: [{ role: 'user', content: user }],
     },
@@ -400,5 +399,4 @@ module.exports = {
   buildReportData,
   renderReport,
   MIN_CANDIDATES,
-  MAX_CANDIDATES,
 };

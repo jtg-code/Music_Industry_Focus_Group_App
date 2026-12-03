@@ -4,7 +4,7 @@ const runs = require('./runs');
 const { readSettings, isValidCandidateCount, isValidApiMode } = require('./settings');
 const { runFocusGroup } = require('./focusGroup');
 const { HttpError } = require('./errors');
-const { MIN_CANDIDATES, MAX_CANDIDATES } = require('./config');
+const { MIN_CANDIDATES } = require('./config');
 
 const MAX_MESSAGE_LENGTH = 5000;
 
@@ -12,7 +12,7 @@ function resolveCandidateCount(raw, fallback) {
   if (raw === undefined || raw === null || raw === '') return fallback;
   const value = typeof raw === 'string' ? Number(raw) : raw;
   if (!isValidCandidateCount(value)) {
-    throw new HttpError(400, `Die Kandidatenzahl muss zwischen ${MIN_CANDIDATES} und ${MAX_CANDIDATES} liegen.`);
+    throw new HttpError(400, `Die Kandidatenzahl muss eine ganze Zahl ab ${MIN_CANDIDATES} sein.`);
   }
   return value;
 }

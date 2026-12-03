@@ -29,12 +29,12 @@ module.exports = {
   DEFAULT_CANDIDATE_COUNT: 5,
   DEFAULT_API_MODE: 'instant',
   MIN_CANDIDATES: 2,
-  MAX_CANDIDATES: 10,
   INSTANT_CONCURRENCY: 4,
   // Schlägt ein Agent im Batch fehl, wird er einmal in einem neuen Batch wiederholt.
   MAX_BATCH_ROUNDS: 2,
-  PLANNER_MAX_TOKENS: 4000,
-  AGENT_MAX_TOKENS: 8000,
+  // Keine Obergrenze: Mit mehr Kandidaten wachsen Prompt und Antwort, deshalb skalieren die Token-Limits.
+  plannerMaxTokens: (n) => Math.min(32000, Math.max(4000, 400 + n * 120)),
+  agentMaxTokens: (n) => Math.min(32000, Math.max(8000, 1500 + n * 200)),
   // Batches brauchen meist unter einer Stunde; die Abfrage muss nicht öfter laufen.
   BATCH_POLL_MS: Number(process.env.BATCH_POLL_MS ?? 60000),
 };
