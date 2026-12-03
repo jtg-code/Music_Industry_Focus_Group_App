@@ -2,7 +2,8 @@
 
 const path = require('node:path');
 
-const ROOT = path.resolve(__dirname, '..');
+// Als Standalone-EXE liegen Oberfläche und Konfiguration neben der Datei, nicht im Build-Ordner.
+const ROOT = process.pkg || process.env.STANDALONE ? path.dirname(process.execPath) : path.resolve(__dirname, '..');
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'data');
 
 const MODELS = [

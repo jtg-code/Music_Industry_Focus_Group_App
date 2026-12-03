@@ -162,11 +162,22 @@ async function start({ port = Number(process.env.PORT ?? 3000), host = '127.0.0.
   return server;
 }
 
+// Öffnet die Oberfläche im Standard-Browser, damit ein Doppelklick auf die EXE reicht.
+function openBrowser(url) {
+  const { spawn } = require('node:child_process');
+  const command = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
+    : process.platform === 'darwin' ? ['open', [url]]
+      : ['xdg-open', [url]];
+  spawn(command[0], command[1], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+}
+
 if (require.main === module) {
   start()
     .then((server) => {
       const { port } = server.address();
-      console.log(`Zielgruppentest Studio läuft auf http://127.0.0.1:${port}`);
+      const url = `http://127.0.0.1:${port}`;
+      console.log(`Zielgruppentest Studio läuft auf ${url}`);
+      if (process.env.STANDALONE) openBrowser(url);
     })
     .catch((err) => {
       console.error('Start fehlgeschlagen:', err.message);
