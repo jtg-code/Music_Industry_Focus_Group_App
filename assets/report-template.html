@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Industry Focus Group</title>
+<style>
+:root{--bg:#0b0f14;--panel:#121923;--panel2:#1a2430;--line:#243142;--text:#e6edf3;--muted:#8b98a8;--cyan:#22d3ee;--amber:#fbbf24}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at top,#0f1a24,#0b0f14 60%);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+header{padding:28px 32px 20px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:26px;letter-spacing:.5px}
+h1 span{color:var(--cyan)}
+.meta{color:var(--muted);margin-top:6px;max-width:980px}
+.meta b{color:var(--amber);font-weight:600}
+main{padding:24px 32px 60px;max-width:1400px;margin:0 auto}
+section{margin-bottom:34px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:1.5px;color:var(--muted);margin:0 0 14px;font-weight:600}
+.grid{display:grid;gap:14px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px}
+.kpi .value{font-size:18px;font-weight:700;margin-top:4px}
+.kpi .sub{color:var(--muted);font-size:13px}
+.cands{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;position:relative}
+.rank{position:absolute;top:12px;right:12px;font-size:12px;color:#06222a;background:var(--cyan);border-radius:999px;padding:2px 9px;font-weight:700}
+.card.winner{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber) inset,0 0 24px rgba(251,191,36,.15)}
+.card.winner .rank{background:var(--amber)}
+.cand-text{font-size:16px;font-weight:600;margin:4px 48px 14px 0;min-height:48px}
+.bar{height:8px;background:var(--panel2);border-radius:99px;overflow:hidden}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--amber))}
+.stats{display:flex;gap:16px;margin-top:10px;color:var(--muted);font-size:13px;flex-wrap:wrap}
+.stats b{color:var(--text)}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+input,select,button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+input[type=search]{min-width:260px;flex:1}
+select{max-width:320px}
+button{cursor:pointer}
+button:hover,input:focus,select:focus{border-color:var(--cyan);outline:none}
+button.primary{background:var(--cyan);color:#06222a;border-color:var(--cyan);font-weight:600}
+label.chk{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+.count{color:var(--muted);font-size:13px;margin-left:auto}
+.agents{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.agent{cursor:pointer;transition:transform .12s,border-color .12s}
+.agent:hover,.agent:focus{transform:translateY(-2px);border-color:var(--cyan);outline:none}
+.agent h3{margin:0;font-size:16px}
+.agent .titel{color:var(--cyan);font-size:13px;margin-top:2px}
+.agent .rolle{color:var(--muted);font-size:13px;margin:8px 0}
+.agent .fav{font-size:13px}
+.agent .fav b{color:var(--amber)}
+.agent .vorschlag{font-size:13px;margin-top:10px;padding:8px 10px;border-left:3px solid var(--amber);background:var(--panel2);border-radius:6px}
+body.proposals-only .agent .rolle,body.proposals-only .agent .fav{display:none}
+body.proposals-only .agent .vorschlag{font-size:17px;font-weight:600;border-left-width:4px;margin-top:4px}
+.empty{color:var(--muted);padding:20px;text-align:center}
+.hidden{display:none !important}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto;z-index:10}
+.modal-body{background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:920px;width:100%;padding:24px;position:relative}
+.close{position:absolute;top:12px;right:12px;padding:4px 10px}
+.mtitle{text-transform:none;letter-spacing:0;font-size:20px;color:var(--text);margin:0 40px 0 0}
+.muted{color:var(--muted);margin:4px 0 18px}
+.prompt-head{display:flex;justify-content:flex-end;margin-bottom:8px}
+.prompt{white-space:pre-wrap;background:#0a1017;border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.5 Consolas,monospace;color:#b7d4e0;max-height:260px;overflow:auto;margin:0 0 22px}
+.score-row{display:grid;grid-template-columns:52px 1fr;gap:12px;padding:10px 8px;border-bottom:1px solid var(--line);border-radius:8px}
+.score{font-size:22px;font-weight:700;text-align:center;color:var(--cyan)}
+.score-row.fav{background:rgba(251,191,36,.08);border-color:var(--amber)}
+.score-row.fav .score{color:var(--amber)}
+.cand-name{font-weight:600}
+.score-row.fav .cand-name{color:var(--amber)}
+.reason{color:var(--muted);font-size:14px;margin-top:2px}
+.badge{display:inline-block;font-size:12px;color:var(--amber);border:1px solid var(--amber);border-radius:999px;padding:0 8px;margin-left:6px;font-weight:600}
+.proposal{border:1px solid var(--amber);border-radius:10px;padding:14px 16px;margin-top:20px;background:rgba(251,191,36,.06)}
+.proposal .lbl{font-size:12px;color:var(--amber);text-transform:uppercase;letter-spacing:1px}
+.proposal .txt{font-size:19px;font-weight:600;margin-top:4px}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:20px}
+@media (max-width:640px){header,main{padding-left:16px;padding-right:16px}.count{margin-left:0}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Music Industry <span>Focus Group</span></h1>
+  <div class="meta" id="meta"></div>
+</header>
+
+<main>
+  <section>
+    <h2>Gesamt-Auswertung</h2>
+    <div class="grid kpis" id="kpis"></div>
+  </section>
+
+  <section>
+    <h2>Ranking (Ø über alle Agenten)</h2>
+    <div class="grid cands" id="ranking"></div>
+  </section>
+
+  <section>
+    <h2>Agenten-Fokusgruppe</h2>
+    <div class="toolbar">
+      <input type="search" id="search" placeholder="Suche nach Agent, Rolle, Vorschlag, Kandidat oder Begründung …">
+      <select id="roleFilter" aria-label="Nach Rolle filtern"></select>
+      <select id="favFilter" aria-label="Nach Favorit filtern"></select>
+      <label class="chk"><input type="checkbox" id="proposalsOnly"> Nur Vorschläge anzeigen</label>
+      <button class="primary" id="exportJson">Export JSON</button>
+      <button id="exportCsv">Export CSV</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="grid agents" id="agents"></div>
+  </section>
+</main>
+
+<div class="modal hidden" id="modal" role="dialog" aria-modal="true">
+  <div class="modal-body">
+    <button class="close" id="closeModal" aria-label="Schließen">✕</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<footer>Generiert mit Music_Industry_Focus_Group_Evaluator</footer>
+
+<script>
+const DATA = __FOCUS_GROUP_DATA__;
+
+(function () {
+  const $ = (sel) => document.querySelector(sel);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const K = DATA.kandidaten;
+  const byId = Object.fromEntries(DATA.agenten.map((a) => [a.id, a]));
+  const kText = (n) => K[n - 1];
+  const fmt = (x) => x.toFixed(2).replace(".", ",");
+
+  const stats = K.map((text, i) => {
+    const n = i + 1;
+    const pts = DATA.agenten.map((a) => a.bewertungen.find((b) => b.kandidat === n).punkte);
+    return {
+      nr: n,
+      text,
+      avg: pts.reduce((s, p) => s + p, 0) / pts.length,
+      min: Math.min(...pts),
+      max: Math.max(...pts),
+      favs: DATA.agenten.filter((a) => a.favorit === n).length,
+    };
+  });
+  const ranking = [...stats].sort((a, b) => b.avg - a.avg || b.favs - a.favs || a.nr - b.nr);
+  const winner = ranking[0];
+  const topFav = [...stats].sort((a, b) => b.favs - a.favs || b.avg - a.avg || a.nr - b.nr)[0];
+
+  function renderHeader() {
+    $("#meta").innerHTML = `Asset: <b>${esc(DATA.asset_typ)}</b> · Produkt: ${esc(DATA.produkt_kontext)}`;
+    const kpi = (label, value, sub) => `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+    $("#kpis").innerHTML = [
+      kpi("Gesamtsieger", esc(winner.text), `Ø ${fmt(winner.avg)} / 10`),
+      kpi("Häufigster Favorit", esc(topFav.text), `${topFav.favs} von ${DATA.agenten.length} Agenten`),
+      kpi("Kandidaten", K.length, "bewertet"),
+      kpi("Agenten", DATA.agenten.length, "feste Fokusgruppe"),
+    ].join("");
+  }
+
+  function renderRanking() {
+    $("#ranking").innerHTML = ranking.map((s, idx) => `
+      <div class="card ${idx === 0 ? "winner" : ""}">
+        <span class="rank">#${idx + 1}</span>
+        <div class="cand-text">${esc(s.text)}</div>
+        <div class="bar"><i style="width:${(s.avg * 10).toFixed(1)}%"></i></div>
+        <div class="stats">
+          <span>Ø <b>${fmt(s.avg)}</b></span>
+          <span>Min–Max <b>${s.min}–${s.max}</b></span>
+          <span>Favorit bei <b>${s.favs}</b> Agenten</span>
+        </div>
+      </div>`).join("");
+  }
+
+  const roleSel = $("#roleFilter");
+  const favSel = $("#favFilter");
+  roleSel.innerHTML = `<option value="">Alle Rollen</option>` +
+    DATA.agenten.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} – ${esc(a.titel)}</option>`).join("");
+  favSel.innerHTML = `<option value="">Alle Favoriten</option>` +
+    K.map((t, i) => `<option value="${i + 1}">${esc(t)}</option>`).join("");
+
+  function visibleAgents() {
+    const q = $("#search").value.trim().toLowerCase();
+    const role = roleSel.value;
+    const fav = favSel.value;
+    return DATA.agenten.filter((a) => {
+      if (role && a.id !== role) return false;
+      if (fav && String(a.favorit) !== fav) return false;
+      if (q) {
+        const hay = [a.name, a.titel, a.rolle, a.vorschlag, ...K, ...a.bewertungen.map((b) => b.begruendung)].join(" ").toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function agentCard(a) {
+    return `<article class="card agent" data-id="${esc(a.id)}" tabindex="0">
+      <h3>${esc(a.name)}</h3>
+      <div class="titel">${esc(a.titel)}</div>
+      <div class="rolle">${esc(a.rolle)}</div>
+      <div class="fav">Favorit: <b>${esc(kText(a.favorit))}</b></div>
+      <div class="vorschlag">${esc(a.vorschlag)}</div>
+    </article>`;
+  }
+
+  function renderAgents() {
+    const list = visibleAgents();
+    $("#agents").innerHTML = list.length ? list.map(agentCard).join("") : `<div class="empty">Keine Treffer für die aktuellen Filter.</div>`;
+    $("#count").textContent = `${list.length} von ${DATA.agenten.length} Agenten`;
+  }
+
+  function openModal(id) {
+    const a = byId[id];
+    const rows = a.bewertungen
+      .slice()
+      .sort((x, y) => x.kandidat - y.kandidat)
+      .map((b) => {
+        const isFav = b.kandidat === a.favorit;
+        return `<div class="score-row ${isFav ? "fav" : ""}">
+          <div class="score">${b.punkte}</div>
+          <div>
+            <div class="cand-name">${esc(kText(b.kandidat))}${isFav ? ' <span class="badge">★ Favorit</span>' : ""}</div>
+            <div class="reason">${esc(b.begruendung)}</div>
+          </div>
+        </div>`;
+      }).join("");
+    $("#modalBody").innerHTML = `
+      <h2 class="mtitle">${esc(a.name)}</h2>
+      <div class="titel" style="color:var(--cyan);font-size:14px">${esc(a.titel)}</div>
+      <p class="muted">${esc(a.rolle)}</p>
+      <h2>Start-Prompt (System-Persona)</h2>
+      <div class="prompt-head"><button id="copyPrompt">Copy Prompt</button></div>
+      <pre class="prompt">${esc(a.prompt)}</pre>
+      <h2>Bewertungen (1–10)</h2>
+      ${rows}
+      <div class="proposal">
+        <div class="lbl">Eigener Vorschlag</div>
+        <div class="txt">${esc(a.vorschlag)}</div>
+      </div>`;
+    $("#copyPrompt").addEventListener("click", (e) => copyText(a.prompt, e.currentTarget));
+    $("#modalBody").scrollTop = 0;
+    $("#modal").classList.remove("hidden");
+    $("#closeModal").focus();
+  }
+
+  function closeModal() {
+    $("#modal").classList.add("hidden");
+  }
+
+  async function copyText(text, btn) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (err) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    const old = btn.textContent;
+    btn.textContent = "Kopiert ✓";
+    setTimeout(() => (btn.textContent = old), 1500);
+  }
+
+  function download(name, mime, content) {
+    const url = URL.createObjectURL(new Blob([content], { type: mime }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportJSON() {
+    const payload = {
+      asset_typ: DATA.asset_typ,
+      produkt_kontext: DATA.produkt_kontext,
+      kandidaten: K,
+      ranking: ranking.map((s, i) => ({ platz: i + 1, kandidat: s.text, durchschnitt: Number(s.avg.toFixed(2)), favorit_stimmen: s.favs })),
+      agenten: DATA.agenten.map((a) => ({
+        id: a.id,
+        name: a.name,
+        titel: a.titel,
+        rolle: a.rolle,
+        favorit: kText(a.favorit),
+        bewertungen: a.bewertungen.map((b) => ({ kandidat: kText(b.kandidat), punkte: b.punkte, begruendung: b.begruendung })),
+        eigener_vorschlag: a.vorschlag,
+      })),
+    };
+    download("focus-group-export.json", "application/json;charset=utf-8", JSON.stringify(payload, null, 2));
+  }
+
+  function exportCSV() {
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [["Agent_ID", "Name", "Titel", "Kandidat_Nr", "Kandidat", "Punkte", "Begruendung", "Favorit", "Eigener_Vorschlag"].join(";")];
+    DATA.agenten.forEach((a) =>
+      a.bewertungen.forEach((b) =>
+        lines.push([a.id, a.name, a.titel, b.kandidat, kText(b.kandidat), b.punkte, b.begruendung, b.kandidat === a.favorit ? "ja" : "nein", a.vorschlag].map(q).join(";"))
+      )
+    );
+    download("focus-group-export.csv", "text/csv;charset=utf-8", "\uFEFF" + lines.join("\r\n"));
+  }
+
+  ["#search", "#roleFilter", "#favFilter"].forEach((sel) => {
+    $(sel).addEventListener("input", renderAgents);
+    $(sel).addEventListener("change", renderAgents);
+  });
+  $("#proposalsOnly").addEventListener("change", (e) => document.body.classList.toggle("proposals-only", e.target.checked));
+  $("#exportJson").addEventListener("click", exportJSON);
+  $("#exportCsv").addEventListener("click", exportCSV);
+
+  const openFromEvent = (e) => {
+    const card = e.target.closest(".agent");
+    if (card) openModal(card.dataset.id);
+  };
+  $("#agents").addEventListener("click", openFromEvent);
+  $("#agents").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") openFromEvent(e);
+  });
+
+  $("#modal").addEventListener("click", (e) => {
+    if (e.target.id === "modal") closeModal();
+  });
+  $("#closeModal").addEventListener("click", closeModal);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeModal();
+  });
+
+  renderHeader();
+  renderRanking();
+  renderAgents();
+})();
+</script>
+</body>
+</html>

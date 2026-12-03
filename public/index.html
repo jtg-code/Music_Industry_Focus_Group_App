@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zielgruppentest Studio</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Zielgruppen<span>test</span> Studio</div>
+  <nav>
+    <button class="tab active" data-view="tests" type="button">Neuer Test</button>
+    <button class="tab" data-view="archive" type="button">Archiv</button>
+    <button class="tab" data-view="settings" type="button">Einstellungen</button>
+  </nav>
+</header>
+
+<main>
+  <section id="view-tests" class="view">
+    <div class="card composer">
+      <h2>Neuer Zielgruppentest</h2>
+      <p class="muted">Beschreibe, was getestet werden soll: Produkt, Zielgruppe, Ziel und die Kandidaten. Fehlen Kandidaten, werden passende Varianten generiert.</p>
+      <form id="run-form">
+        <textarea id="message" rows="6" maxlength="5000" placeholder="Beispiel: Teste diese drei Slogans für unsere neue Cloud-DAW mit Live-Collab. Zielgruppe: Bedroom-Producer und Studios.&#10;1. Eure Songidee wächst, wenn ihr zusammen daran arbeitet.&#10;2. Bring deine Songidee gemeinsam vom Recording bis zum Mix." required></textarea>
+
+        <div class="options">
+          <label class="field small-field">
+            <span>Anzahl Kandidaten</span>
+            <input type="number" id="candidate-count" min="2" max="10" step="1" placeholder="Standard">
+          </label>
+
+          <div class="field">
+            <span>API-Modus</span>
+            <div class="switch" role="radiogroup" aria-label="API-Modus">
+              <button type="button" class="switch-opt" data-mode="instant" role="radio" aria-checked="true">Instant</button>
+              <button type="button" class="switch-opt" data-mode="batch" role="radio" aria-checked="false">Batch <small>(50 % günstiger, bis 1 h)</small></button>
+            </div>
+          </div>
+        </div>
+        <p class="muted small" id="mode-hint"></p>
+
+        <div class="row">
+          <span class="count" id="char-count">0 / 5000</span>
+          <button class="primary" type="submit" id="run-submit">Test starten</button>
+        </div>
+        <p class="error hidden" id="run-error" role="alert"></p>
+      </form>
+    </div>
+
+    <h2 class="section-title">Laufende Tests</h2>
+    <div id="active-runs" class="runs"></div>
+    <p class="empty hidden" id="active-empty">Keine laufenden Tests.</p>
+  </section>
+
+  <section id="view-archive" class="view hidden">
+    <div class="card">
+      <h2>Archiv</h2>
+      <p class="muted">Alle Testergebnisse. Filter lassen sich kombinieren.</p>
+      <div class="filters">
+        <label class="field">
+          <span>Typ</span>
+          <select id="filter-type"></select>
+        </label>
+        <label class="field">
+          <span>API-Modus</span>
+          <select id="filter-mode">
+            <option value="">Alle</option>
+            <option value="instant">Instant</option>
+            <option value="batch">Batch</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Status</span>
+          <select id="filter-status">
+            <option value="">Alle</option>
+            <option value="completed">Abgeschlossen</option>
+            <option value="running">Läuft</option>
+            <option value="planning">Planung</option>
+            <option value="failed">Fehlgeschlagen</option>
+          </select>
+        </label>
+        <button type="button" id="filter-reset">Filter zurücksetzen</button>
+      </div>
+      <p class="count" id="archive-count"></p>
+    </div>
+    <div id="archive-list" class="runs"></div>
+    <p class="empty hidden" id="archive-empty">Keine Tests für diese Filter.</p>
+  </section>
+
+  <section id="view-settings" class="view hidden">
+    <div class="card">
+      <h2>Anthropic-Einstellungen</h2>
+      <p class="muted">Der API-Key wird lokal in <code>data/settings.json</code> gespeichert und nur vom lokalen Server an die Anthropic-API gesendet. Er wird nicht im Browser angezeigt.</p>
+      <form id="settings-form">
+        <label class="field">
+          <span>API-Key</span>
+          <input type="password" id="api-key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        </label>
+        <p class="muted small" id="key-status"></p>
+
+        <h3 class="sub-title">Modelle</h3>
+        <div class="settings-row">
+          <label class="field">
+            <span>Planer-Modell <small>(erstellt Testauftrag und Kandidaten, läuft immer synchron)</small></span>
+            <select id="planner-model"></select>
+          </label>
+          <label class="field">
+            <span>Tester-Modell <small>(bewertet mit den 20 Agenten)</small></span>
+            <select id="tester-model"></select>
+          </label>
+        </div>
+
+        <h3 class="sub-title">Standardwerte für neue Tests</h3>
+        <div class="settings-row">
+          <label class="field">
+            <span>Anzahl Kandidaten <small>(2–10)</small></span>
+            <input type="number" id="default-candidates" min="2" max="10" step="1">
+          </label>
+          <div class="field">
+            <span>API-Modus</span>
+            <div class="switch" role="radiogroup" aria-label="Standard-API-Modus">
+              <button type="button" class="switch-opt" data-default-mode="instant" role="radio" aria-checked="true">Instant</button>
+              <button type="button" class="switch-opt" data-default-mode="batch" role="radio" aria-checked="false">Batch</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <button type="button" id="test-planner">Planer testen</button>
+            <button type="button" id="test-tester">Tester testen</button>
+          </div>
+          <button class="primary" type="submit">Speichern</button>
+        </div>
+        <p class="hint hidden" id="settings-message" role="status"></p>
+      </form>
+    </div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>
