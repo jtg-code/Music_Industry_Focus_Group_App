@@ -1,25 +1,41 @@
-'use strict';
+// Kernlogik der Zielgruppentest-App. Läuft vollständig im Browser (GitHub Pages).
+// Die Node-Tests importieren dieses Modul direkt, damit es nur einmal gepflegt werden muss.
 
-const fs = require('node:fs/promises');
-const {
-  AGENTS_FILE,
-  TEMPLATE_FILE,
-  MIN_CANDIDATES,
-  MAX_CANDIDATES,
-  INSTANT_CONCURRENCY,
-  MAX_BATCH_ROUNDS,
-  PLANNER_MAX_TOKENS,
-  AGENT_MAX_TOKENS,
-  BATCH_POLL_MS,
-} = require('./config');
-const anthropic = require('./anthropic');
-const { HttpError } = require('./errors');
+export const API_VERSION = '2026-10-21';
+export const ANTHROPIC_URL = 'https://api.anthropic.com';
 
-const REPORT_PLACEHOLDER = '__FOCUS_GROUP_DATA__';
+export const MODELS = [
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 – ausgewogen (Standard)' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 – höchste Qualität' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 – schnell & günstig' },
+  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 – stärkstes Reasoning' },
+];
+
+export const API_MODES = ['instant', 'batch'];
+export const DEFAULTS = {
+  plannerModel: 'claude-sonnet-5-5',
+  testerModel: 'claude-sonnet-5-5',
+  candidateCount: 5,
+  apiMode: 'instant',
+};
+
+// Nach oben gibt es bewusst keine Grenze. Mit mehr Kandidaten wachsen Prompt und Antwort,
+// deshalb skalieren die Token-Limits mit der Kandidatenzahl.
+export const MIN_CANDIDATES = 2;
+export const INSTANT_CONCURRENCY = 4;
+// Schlägt ein Agent im Batch fehl, wird er einmal in einem neuen Batch wiederholt.
+export const MAX_BATCH_ROUNDS = 2;
+export const BATCH_POLL_MS = 60000;
+export const REPORT_PLACEHOLDER = '__FOCUS_GROUP_DATA__';
+
 const ATTEMPTS = 2;
+const MAX_ATTEMPTS = 4;
 const AGENT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const RETRY_ON_ALL = new Set([408, 429, 500, 502, 503, 504, 529]);
+// Beim Anlegen eines Batches wird nur bei Ablehnung wiederholt, bei 5xx könnte er schon existieren.
+const RETRY_ON_CREATE = new Set([429, 529]);
 
-const PLANNER_SYSTEM = `Du bist der Planer einer Zielgruppen-Fokusgruppe. Du erhältst eine freie Nachricht und machst daraus einen strukturierten Testauftrag.
+export const PLANNER_SYSTEM = `Du bist der Planer einer Zielgruppen-Fokusgruppe. Du erhältst eine freie Nachricht und machst daraus einen strukturierten Testauftrag.
 
 Antworte ausschließlich mit gültigem JSON in genau diesem Format, ohne Text davor oder danach:
 {"asset_typ": "...", "produkt_kontext": "...", "kandidaten": ["...", "..."], "kandidaten_quelle": "nutzer"}
@@ -32,22 +48,28 @@ Regeln:
 - Die Anzahl der Kandidaten ist vorgegeben (siehe Nutzervorgabe). Liefere genau diese Anzahl. Hat der Nutzer mehr Kandidaten genannt, wähle die relevantesten aus. Hat er weniger genannt, ergänze passende, deutlich verschiedene Kandidaten.
 - Bei Textassets (z. B. Ratgeber-Abschnitte) darf ein Kandidat ein vollständiger Textabschnitt sein.`;
 
-const defaultApi = {
-  createMessage: anthropic.createMessage,
-  createBatch: anthropic.createBatch,
-  retrieveBatch: anthropic.retrieveBatch,
-  fetchBatchResults: anthropic.fetchBatchResults,
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  pollMs: BATCH_POLL_MS,
-};
-
-function plannerUserMessage(message, candidateCount) {
-  return `Gewünschte Anzahl Kandidaten: ${candidateCount}\n\nNachricht des Nutzers:\n${message}`;
+// Planer-Antwort: ca. 30 Token pro Kandidat, mit Puffer.
+export function plannerMaxTokens(n) {
+  return Math.min(32000, Math.max(4000, 400 + n * 120));
 }
 
-async function loadAgentConfig() {
-  const config = JSON.parse(await fs.readFile(AGENTS_FILE, 'utf8'));
-  const agents = config.agenten;
+// Tester-Antwort: pro Kandidat eine Bewertung mit Begründung plus Vorschlag.
+export function agentMaxTokens(n) {
+  return Math.min(32000, Math.max(8000, 1500 + n * 200));
+}
+
+export class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function parseAgentConfig(config) {
+  const agents = config?.agenten;
   if (!Array.isArray(agents) || agents.length === 0) throw new Error('config/agents.json enthält keine Agenten.');
   const ids = new Set(agents.map((agent) => agent.id));
   if (ids.size !== agents.length) throw new Error('config/agents.json enthält doppelte Agenten-IDs.');
@@ -58,6 +80,10 @@ async function loadAgentConfig() {
   return config;
 }
 
+function plannerUserMessage(message, candidateCount) {
+  return `Gewünschte Anzahl Kandidaten: ${candidateCount}\n\nNachricht des Nutzers:\n${message}`;
+}
+
 function fillPlaceholders(text, ctx) {
   const liste = ctx.kandidaten.map((kandidat, i) => `${i + 1}. ${kandidat}`).join('\n');
   return text
@@ -66,14 +92,14 @@ function fillPlaceholders(text, ctx) {
     .replace(/\[KANDIDATEN_LISTE\]/g, () => liste);
 }
 
-function buildAgentMessages(config, agent, ctx) {
+export function buildAgentMessages(config, agent, ctx) {
   return {
     system: fillPlaceholders(agent.persona, ctx),
     user: fillPlaceholders(config.gemeinsame_anweisung, ctx),
   };
 }
 
-function extractJson(text) {
+export function extractJson(text) {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start === -1 || end < start) throw new Error('Keine JSON-Antwort erkannt.');
@@ -89,7 +115,7 @@ function nonEmptyString(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-function validatePlan(raw, candidateCount) {
+export function validatePlan(raw, candidateCount) {
   const asset_typ = nonEmptyString(raw?.asset_typ);
   const produkt_kontext = nonEmptyString(raw?.produkt_kontext);
   if (!asset_typ) throw new Error('Planung ohne asset_typ.');
@@ -110,7 +136,7 @@ function validatePlan(raw, candidateCount) {
   };
 }
 
-function validateAgentResult(raw, n) {
+export function validateAgentResult(raw, n) {
   if (!raw || typeof raw !== 'object') throw new Error('Antwort ist kein JSON-Objekt.');
 
   const favorit = toInt(raw.favorit);
@@ -150,7 +176,7 @@ function validateAgentResult(raw, n) {
   };
 }
 
-// Wiederholt nur Parse- und Validierungsfehler. API-Fehler (HttpError) brechen sofort ab.
+// Wiederholt nur Parse- und Validierungsfehler. API-Fehler (ApiError) brechen sofort ab.
 async function withRetry(task) {
   let attempt = 0;
   for (;;) {
@@ -158,19 +184,18 @@ async function withRetry(task) {
     try {
       return await task();
     } catch (err) {
-      if (err instanceof HttpError || attempt >= ATTEMPTS) throw err;
+      if (err instanceof ApiError || attempt >= ATTEMPTS) throw err;
     }
   }
 }
 
-async function planRequest({ apiKey, model, message, candidateCount, api }) {
+async function planRequest({ api, model, message, candidateCount }) {
   return withRetry(async () => {
     const text = await api.createMessage({
-      apiKey,
       model,
       system: PLANNER_SYSTEM,
       user: plannerUserMessage(message, candidateCount),
-      maxTokens: PLANNER_MAX_TOKENS,
+      maxTokens: plannerMaxTokens(candidateCount),
     });
     return validatePlan(extractJson(text), candidateCount);
   });
@@ -190,23 +215,28 @@ async function mapWithConcurrency(items, limit, worker) {
 
 // ---------- Instant-Modus ----------
 
-async function evaluateAgentInstant({ agent, config, plan, apiKey, model, api }) {
+async function evaluateAgentInstant({ agent, config, plan, model, api }) {
   return withRetry(async () => {
     const { system, user } = buildAgentMessages(config, agent, plan);
-    const text = await api.createMessage({ apiKey, model, system, user, maxTokens: AGENT_MAX_TOKENS });
+    const text = await api.createMessage({
+      model,
+      system,
+      user,
+      maxTokens: agentMaxTokens(plan.kandidaten.length),
+    });
     return validateAgentResult(extractJson(text), plan.kandidaten.length);
   });
 }
 
 // ---------- Batch-Modus ----------
 
-function batchRequestFor(config, agent, plan, model) {
+export function batchRequestFor(config, agent, plan, model) {
   const { system, user } = buildAgentMessages(config, agent, plan);
   return {
     custom_id: agent.id,
     params: {
       model,
-      max_tokens: AGENT_MAX_TOKENS,
+      max_tokens: agentMaxTokens(plan.kandidaten.length),
       system,
       messages: [{ role: 'user', content: user }],
     },
@@ -214,7 +244,7 @@ function batchRequestFor(config, agent, plan, model) {
 }
 
 // Bewertet eine Zeile aus der Batch-Ergebnisdatei. Ergebnis ist entweder { ok, value } oder { ok, reason }.
-function outcomeOf(line, n) {
+export function outcomeOf(line, n) {
   const result = line?.result;
   if (!result) return { ok: false, reason: 'kein Ergebnis im Batch' };
   if (result.type !== 'succeeded') {
@@ -232,16 +262,16 @@ function outcomeOf(line, n) {
   }
 }
 
-async function waitForBatch({ api, apiKey, batchId, onCounts }) {
+async function waitForBatch({ api, batchId, onCounts }) {
   for (;;) {
-    const batch = await api.retrieveBatch(apiKey, batchId);
+    const batch = await api.retrieveBatch(batchId);
     onCounts?.(batch.request_counts ?? null);
     if (batch.processing_status === 'ended') return batch;
     await api.sleep(api.pollMs);
   }
 }
 
-async function runBatchTesters({ pending, config, plan, apiKey, model, api, resumeBatch, hooks, onResult }) {
+async function runBatchTesters({ pending, config, plan, model, api, resumeBatch, hooks, onResult }) {
   let remaining = pending;
   const reasons = new Map();
   const startRound = resumeBatch?.round ?? 1;
@@ -249,24 +279,20 @@ async function runBatchTesters({ pending, config, plan, apiKey, model, api, resu
   for (let round = startRound; round <= MAX_BATCH_ROUNDS && remaining.length > 0; round += 1) {
     let batchId;
     if (resumeBatch && round === startRound) {
-      // Batch wurde vor einem Neustart bereits angelegt; nur noch abholen.
+      // Der Batch wurde vor dem Neuladen bereits angelegt; nur noch abholen.
       batchId = resumeBatch.id;
     } else {
-      const created = await api.createBatch(
-        apiKey,
-        remaining.map((agent) => batchRequestFor(config, agent, plan, model)),
-      );
+      const created = await api.createBatch(remaining.map((agent) => batchRequestFor(config, agent, plan, model)));
       batchId = created.id;
       hooks.onBatchSubmitted?.({ id: batchId, round, total: remaining.length });
     }
 
     const ended = await waitForBatch({
       api,
-      apiKey,
       batchId,
       onCounts: (counts) => hooks.onBatchProgress?.(batchId, counts),
     });
-    const lines = await api.fetchBatchResults(apiKey, batchId);
+    const lines = await api.fetchBatchResults(batchId);
     const byId = new Map(lines.map((line) => [line.custom_id, line]));
 
     const next = [];
@@ -289,9 +315,56 @@ async function runBatchTesters({ pending, config, plan, apiKey, model, api, resu
   }
 }
 
+/**
+ * Führt einen Test aus: Planung (immer synchron), alle Tester-Bewertungen im gewählten API-Modus.
+ *
+ * Fortsetzbar: `savedPlan`, `savedDone` und `resumeBatch` stellen einen unterbrochenen Lauf wieder her.
+ * `hooks` melden Zwischenstände, damit der Aufrufer sie speichern kann.
+ */
+export async function runFocusGroup({
+  api,
+  config,
+  plannerModel,
+  testerModel,
+  apiMode = 'instant',
+  candidateCount,
+  message,
+  savedPlan = null,
+  savedDone = {},
+  resumeBatch = null,
+  hooks = {},
+}) {
+  if (!API_MODES.includes(apiMode)) throw new Error(`Unbekannter API-Modus: ${apiMode}`);
+
+  let plan = savedPlan;
+  if (!plan) {
+    plan = await planRequest({ api, model: plannerModel, message, candidateCount });
+    hooks.onPlan?.(plan);
+  }
+
+  const done = { ...savedDone };
+  const pending = config.agenten.filter((agent) => !done[agent.id]);
+  const onResult = (agentId, result) => {
+    done[agentId] = result;
+    hooks.onAgentDone?.(agentId, done);
+  };
+
+  if (pending.length > 0 && apiMode === 'batch') {
+    await runBatchTesters({ pending, config, plan, model: testerModel, api, resumeBatch, hooks, onResult });
+  } else if (pending.length > 0) {
+    await mapWithConcurrency(pending, INSTANT_CONCURRENCY, async (agent) => {
+      const result = await evaluateAgentInstant({ agent, config, plan, model: testerModel, api });
+      onResult(agent.id, result);
+    });
+  }
+
+  const agenten = Object.fromEntries(config.agenten.map((agent) => [agent.id, done[agent.id]]));
+  return { bewertungen: { ...plan, agenten }, plan };
+}
+
 // ---------- Report ----------
 
-function buildReportData(config, bewertungen) {
+export function buildReportData(config, bewertungen) {
   return {
     asset_typ: bewertungen.asset_typ,
     produkt_kontext: bewertungen.produkt_kontext,
@@ -313,7 +386,7 @@ function buildReportData(config, bewertungen) {
   };
 }
 
-function renderReport(data, template) {
+export function renderReport(data, template) {
   if (template.split(REPORT_PLACEHOLDER).length !== 2) {
     throw new Error('Report-Template ist ungültig.');
   }
@@ -322,83 +395,118 @@ function renderReport(data, template) {
   return template.replace(REPORT_PLACEHOLDER, () => json);
 }
 
-/**
- * Führt einen Test aus: Planung (immer synchron), 20 Tester-Bewertungen im gewählten API-Modus,
- * Report-Erzeugung.
- *
- * Fortsetzbar: `savedPlan`, `savedDone` und `resumeBatch` stellen einen unterbrochenen Lauf wieder her.
- * `hooks` melden Zwischenstände, damit der Aufrufer sie persistieren kann.
- */
-async function runFocusGroup({
-  apiKey,
-  plannerModel,
-  testerModel,
-  apiMode = 'instant',
-  candidateCount,
-  message,
-  savedPlan = null,
-  savedDone = {},
-  resumeBatch = null,
-  api: apiOverrides = {},
-  hooks = {},
-}) {
-  if (apiMode !== 'instant' && apiMode !== 'batch') throw new Error(`Unbekannter API-Modus: ${apiMode}`);
-  const api = { ...defaultApi, ...apiOverrides };
+// ---------- HTTP-Client ----------
 
-  let plan = savedPlan;
-  if (!plan) {
-    plan = await planRequest({ apiKey, model: plannerModel, message, candidateCount, api });
-    hooks.onPlan?.(plan);
-  }
-
-  const config = await loadAgentConfig();
-  const total = config.agenten.length;
-  hooks.onConfigLoaded?.(total);
-
-  const done = { ...savedDone };
-  const pending = config.agenten.filter((agent) => !done[agent.id]);
-  const onResult = (agentId, result) => {
-    done[agentId] = result;
-    hooks.onAgentDone?.(agentId, done);
-  };
-
-  if (pending.length > 0 && apiMode === 'batch') {
-    await runBatchTesters({
-      pending,
-      config,
-      plan,
-      apiKey,
-      model: testerModel,
-      api,
-      resumeBatch,
-      hooks,
-      onResult,
-    });
-  } else if (pending.length > 0) {
-    await mapWithConcurrency(pending, INSTANT_CONCURRENCY, async (agent) => {
-      const result = await evaluateAgentInstant({ agent, config, plan, apiKey, model: testerModel, api });
-      onResult(agent.id, result);
-    });
-  }
-
-  const agenten = Object.fromEntries(config.agenten.map((agent) => [agent.id, done[agent.id]]));
-  const bewertungen = { ...plan, agenten };
-  const template = await fs.readFile(TEMPLATE_FILE, 'utf8');
-  const html = renderReport(buildReportData(config, bewertungen), template);
-  return { bewertungen, html, total };
+function backoffMs(attempt, retryAfter) {
+  const seconds = Number(retryAfter);
+  if (retryAfter && Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds, 60) * 1000;
+  return 1000 * 2 ** attempt;
 }
 
-module.exports = {
-  runFocusGroup,
-  loadAgentConfig,
-  validatePlan,
-  validateAgentResult,
-  extractJson,
-  buildAgentMessages,
-  batchRequestFor,
-  outcomeOf,
-  buildReportData,
-  renderReport,
-  MIN_CANDIDATES,
-  MAX_CANDIDATES,
-};
+async function errorMessage(res) {
+  const fallback = `Anthropic-API-Fehler (HTTP ${res.status}).`;
+  try {
+    const data = await res.json();
+    return data?.error?.message || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function parseJsonl(text) {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+/**
+ * Erzeugt den API-Client. Instant-Aufrufe gehen direkt an Anthropic (CORS wird unterstützt).
+ * Batch-Aufrufe gehen über den Proxy, weil die Batch-Endpunkte keine CORS-Header liefern.
+ */
+export function createApiClient({
+  apiKey,
+  proxyUrl = '',
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  sleep = defaultSleep,
+  pollMs = BATCH_POLL_MS,
+}) {
+  const headers = {
+    'content-type': 'application/json',
+    'x-api-key': apiKey,
+    'anthropic-version': API_VERSION,
+    'anthropic-dangerous-direct-browser-access': 'true',
+  };
+
+  async function request(base, method, path, body, { retryOn, retryNetwork, raw = false }) {
+    let lastError = null;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      let res;
+      try {
+        res = await fetchImpl(`${base}${path}`, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch (err) {
+        lastError = new ApiError(502, `Netzwerk- oder CORS-Fehler beim Aufruf von ${base}${path}: ${err.message}`);
+        if (!retryNetwork) throw lastError;
+        if (attempt < MAX_ATTEMPTS) await sleep(backoffMs(attempt));
+        continue;
+      }
+
+      if (res.ok) return raw ? res.text() : res.json();
+
+      const message = await errorMessage(res);
+      if (!retryOn.has(res.status)) {
+        // Ungültiger Key, falsches Modell o. Ä. lassen sich durch Wiederholen nicht beheben.
+        throw new ApiError(res.status >= 400 && res.status < 500 ? res.status : 502, message);
+      }
+      lastError = new ApiError(502, message);
+      if (attempt < MAX_ATTEMPTS) await sleep(backoffMs(attempt, res.headers.get('retry-after')));
+    }
+    throw lastError;
+  }
+
+  const proxy = proxyUrl.replace(/\/+$/, '');
+  const requireProxy = () => {
+    if (!proxy) throw new ApiError(400, 'Für den Batch-Modus ist eine Proxy-URL in den Einstellungen nötig.');
+    return proxy;
+  };
+
+  return {
+    sleep,
+    pollMs,
+    createMessage: async ({ model, system, user, maxTokens }) => {
+      const body = { model, max_tokens: maxTokens, messages: [{ role: 'user', content: user }] };
+      if (system) body.system = system;
+      const data = await request(ANTHROPIC_URL, 'POST', '/v1/messages', body, {
+        retryOn: RETRY_ON_ALL,
+        retryNetwork: true,
+      });
+      return (data.content ?? [])
+        .filter((block) => block.type === 'text')
+        .map((block) => block.text)
+        .join('');
+    },
+    createBatch: async (requests) =>
+      request(requireProxy(), 'POST', '/v1/messages/batches', { requests }, {
+        retryOn: RETRY_ON_CREATE,
+        retryNetwork: false,
+      }),
+    retrieveBatch: async (batchId) =>
+      request(requireProxy(), 'GET', `/v1/messages/batches/${encodeURIComponent(batchId)}`, undefined, {
+        retryOn: RETRY_ON_ALL,
+        retryNetwork: true,
+      }),
+    fetchBatchResults: async (batchId) => {
+      const text = await request(requireProxy(), 'GET', `/v1/messages/batches/${encodeURIComponent(batchId)}/results`, undefined, {
+        retryOn: RETRY_ON_ALL,
+        retryNetwork: true,
+        raw: true,
+      });
+      return parseJsonl(text);
+    },
+  };
+}
