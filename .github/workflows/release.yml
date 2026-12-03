@@ -1,0 +1,176 @@
+name: Release
+
+# Läuft nur manuell (Button "Run workflow"). Die Version wird bei jedem Lauf eingegeben.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version ohne "v", z. B. 1.2.0'
+        required: true
+        type: string
+      prerelease:
+        description: 'Als Pre-Release veröffentlichen'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Version prüfen
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "Ungültige Version: $VERSION (erwartet z. B. 1.2.0 oder 1.2.0-beta.1)"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "Tag v$VERSION existiert bereits."
+            exit 1
+          fi
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Build standalone app
+        run: npm run build
+
+      - name: Smoke test (Server startet und antwortet)
+        shell: bash
+        run: |
+          EXE=$(ls dist/zielgruppentest-studio/zielgruppentest-studio* | head -n 1)
+          PORT=3123 "$EXE" &
+          PID=$!
+          for i in $(seq 1 20); do
+            if curl -fsS "http://127.0.0.1:3123/api/settings" > /dev/null; then
+              echo "API antwortet"
+              kill $PID
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Server antwortet nicht"
+          kill $PID || true
+          exit 1
+
+      - name: Package
+        shell: bash
+        run: |
+          cd dist
+          VERSION="${{ inputs.version }}"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "../zielgruppentest-studio-v${VERSION}-windows.zip" zielgruppentest-studio
+          else
+            tar -czf "../zielgruppentest-studio-v${VERSION}-linux.tar.gz" zielgruppentest-studio
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zielgruppentest-studio-${{ runner.os }}
+          path: zielgruppentest-studio-v*
+          if-no-files-found: error
+
+  release-notes:
+    needs: validate
+    runs-on: ubuntu-latest
+    outputs:
+      notes_file: ${{ steps.notes.outputs.file }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Copilot CLI
+        run: npm install -g @github/copilot
+
+      - name: Release Notes mit Copilot schreiben
+        id: notes
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          # Basis für die Notes: alle Commits seit dem letzten Tag (oder die gesamte Historie beim ersten Release).
+          LAST_TAG=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo "")
+          if [ -n "$LAST_TAG" ]; then RANGE="$LAST_TAG..HEAD"; else RANGE="HEAD"; fi
+          git log --no-merges --pretty='- %s (%h)' "$RANGE" > commits.txt
+          echo "Commits seit ${LAST_TAG:-Beginn}: $(wc -l < commits.txt)"
+
+          OUT="release-notes.md"
+          if [ -n "$COPILOT_GITHUB_TOKEN" ]; then
+            copilot -p "Schreibe deutschsprachige Release Notes für Version v$VERSION der App 'Zielgruppentest Studio'. Gruppiere die Änderungen aus commits.txt in die Abschnitte 'Neu', 'Verbessert', 'Behoben' (nur nicht leere Abschnitte). Jeder Punkt in einem Satz, ohne Commit-Hashes. Lies nur commits.txt und schreibe das Ergebnis nach $OUT." --allow-tool=write --allow-tool='shell(cat)' --no-ask-user || true
+          fi
+
+          # Fallback, wenn Copilot nicht läuft oder keine Datei schreibt: die Commit-Liste.
+          if [ ! -s "$OUT" ]; then
+            {
+              echo "## Änderungen"
+              echo ""
+              cat commits.txt
+            } > "$OUT"
+            echo "Hinweis: Copilot hat keine Notes geliefert, Commit-Liste als Fallback verwendet." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Notes anzeigen
+        run: cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  publish:
+    needs: [build, release-notes]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: .
+
+      - name: Tag setzen und Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          TAG="v$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG"
+          git push origin "$TAG"
+
+          FLAGS=(--title "Zielgruppentest Studio $TAG" --notes-file release-notes.md --target "$GITHUB_SHA")
+          if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
+          gh release create "$TAG" "${FLAGS[@]}" downloads/zielgruppentest-studio-v*
